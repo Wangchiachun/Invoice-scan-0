@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+         <meta charset="UTF-8">
+         <meta name="viewport" content="width=device-width, initial-scale=1.0">
+         <title>Parking expense logger</title>
+         <script src="https://unpkg.com/html5-qrcode"></script>
+         <style>
+                 body {
+                         font-family:Arial, sans-serif;
+                         max-width: 480px;
+                         margin: 0 auto;
+                         padding: 20px;
+                         background: #f5f5f5;
+                  }
+                  h2 { color: #333; text-align: center; }
+                  #reader {
+                          width: 100%;
+                          border-radius: 12px;
+                          overflow: hidden;
+                          box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+                   }
+                   #result {
+                          margin-top: 20px;
+                          padding: 15px;
+                          background: white;
+                          border-radius: 8px;
+                          display: none;
+                  }
+                  .field { margin: 8px 0; }
+                  .label { font-weight: bold; color: #555; }
+                  .value { color: #007AFF; }
+                  #submitBtn {
+                          width: 100%;
+                          padding: 14px;
+                          background: #007AFF;
+                          color: white;
+                          border: none;
+                          border-radius: 8px;
+                          font-size: 16px;
+                          cursor: pointer;
+                          margin-top: 15px;
+                          display: none;
+                  }
+                  #submitBtn:hover { background: #005ecb; }
+                  .status {
+                          text-align: center;
+                          color: #888;
+                          margin-top: 10px;
+                          font-size: 14px;
+                  }
+         </style>
+</head>
+<body>
+
+<h2> 電子發票掃描器</h2>
+<p style="text-align:center; color:#666;">請對準電子發票左側 QR Code</p>
+
+<div id="reader"></div>
+<p class="status" id="status">啟動相機中...</p>
+
+<div id="result">
+        <h3> 發票資訊</h3>
+        <div class="field">
+                <span class="label">發票號碼:</span>
+                <span class="value" id="invoiceNo">-</span>
+        </div>
+        <div class="field">
+                <span class="label">發票日期:</span>
+                <span class="value" id="invoiceDate">-</span>
+        </div>
+        <div class="field">
+                <span class="label">銷售額:</span>
+                <span class="value" id="saleAmount">-</span>
+        </div>
+        <div class="field">
+                <span class="label">總金額:</span>
+                <span class="value" id="totalAmount">-</span>
+        </div>
+        <div class="field">
+                <span class="label">買方統編:</span>
+                <span class="value" id="buyerId">-</span>
+        </div>
+        <div class="field">
+                <span class="label">賣方統編:</span>
+                <span class="value" id="sellerId">-</span>
+        </div>
+        <button id="submitBtn" onclick="goToForm()"> 前往填寫表單</button>
+</div>
+
+<script>
+        const TARGET_FORM_URL = "https://mtksurvey.mediatek.com/s/0D7aO";
+
+        let parsedData = {};
+
+        // 解析電子發票 QR Code
+        function parseInvoiceQR(qrText) {
+                qrText = qrText.trim();
+                if (qrText.length < 77) return null;
+                
+                const invoiceNo = qrText.substring(0,10);
+                const dateStr = qrText.substring(10,17); // 格式:1130115(民國年月日)
+                const rand = qrText.substring(17,21);
+                const salesAmountRaw = qrText.substring(21,29);
+                const totalAmountRaw = qrText.substring(29,37);
+                const buyerId = qrText.substring(37,45);
+                const sellerId = qrText.substring(45,53);
+                
+                const year = parseInt(dateStr.substring(0, 3), 10) + 1911;
+                const month = dateStr.substring(3, 5);
+                const day = dateStr.substring(5, 7);
+                
+                const saleAmount = parseInt(salesAmountRaw, 16);
+                const totalAmount = parseInt(totalAmountRaw, 16);
+                
+                return {
+                        invoiceNo,
+                        invoiceDate: `${year}/${month}/${day}`,
+                        saleAmount: saleAmount,
+                        totalAmount: totalAmount,
+                        buyerId,
+                        sellerId
+                };
+      }
+      
+      //掃描成功回調
+      function onScanSuccess (decodedText, decodedResult) {
+              console.log("掃描结果:",decodedText);
+              navigator.clipboard.writeText(data.invoiceNo);
+              
+              const data = parseInvoiceQR(decodedText);
+              
+              if (data) {
+                      parsedData = data;
+                      
+                      // 顯示結果
+                      document.getElementById("invoiceNo").textContent = data.invoiceNo;
+                      document.getElementById("invoiceDate").textContent = data.invoiceDate;
+                      document.getElementById("saleAmount").textContent = `NT$ ${data.saleAmount}`;
+                      document.getElementById("totalAmount").textContent =  `NT$ ${data.totalAmount}`;
+                      document.getElementById("buyerId").textContent = data.buyerId || "個人";
+                      document.getElementById("sellerId").textContent = data.sellerId;
+                      
+                      document.getElementById("result").style.display = "block";
+                      document.getElementById("submitBtn").style.display = "block";
+                      document.getElementById("status").textContent = "掃描成功!";
+                      
+                      //停止相機
+                      html5QrCode.stop();
+              } else {
+                      document.getElementById("status").textContent = "▲ 非電子發票 QR Code,請重試";
+              }
+      }
+      
+      // 跳轉至表單並帶入參數
+      function goToForm() {
+              const params = new URLSearchParams({
+                      invoice_no: parsedData.invoiceNo,
+                      invoice_date: parsedData.invoiceDate,
+                      sale_amount: parsedData.saleAmount,
+                      total_amount: parsedData.totalAmount,
+                      buyer_id: parsedData.buyerId,
+                      seller_id: parsedData.sellerId
+              });              
+              // 方法A:URL 參數方式(需表單支援)
+              window.location.href = `${TARGET_FORM_URL}?${params.toString()}`;
+              
+              // 方法B:如果表單不支援 URL 參數,改用 localStorage
+              // localStorage.setItem("invoiceData", JSON.stringify(parsedData));
+              // window.location.href = TARGET_FORM_URL;
+      }
+      
+      // 啟動 QR Code 掃描器
+      const html5QrCode = new Html5Qrcode("reader");
+      html5QrCode.start(
+              {facingMode: "environment" }, // 使用後鏡頭
+              {
+                      fps: 10,
+                      qrbox: { width: 280, height: 280 }
+              }, 
+             onScanSuccess,
+             (errorMessage) => { /*忽略掃描錯誤 */ } 
+      ).catch(err => {
+             document.getElementById("status").textContent = "X 無法存取相機,請確認瀏覽器權限";
+      }); 
+
+</script>
+</body>
+</html>                
